@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Absensi Digital (Ekspor CSV/Excel)</title>
+    <!-- Memuat Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Styling untuk Canvas Tanda Tangan */
+        #signatureCanvas {
+            border: 2px solid #D1D5DB; /* light gray border */
+            cursor: crosshair;
+            background-color: #FFFFFF;
+            touch-action: none; /* Penting untuk mencegah scrolling pada perangkat sentuh */
+        }
+        /* Responsiveness untuk Tabel */
+        .name-cell {
+            min-width: 150px;
+        }
+        .signature-cell img {
+            max-width: 100%;
+            height: auto;
+            object-fit: contain;
+        }
+        @media (max-width: 640px) {
+            .table-responsive {
+                overflow-x: auto;
+            }
+            .name-cell, .signature-cell {
+                white-nowrap: nowrap;
+            }
+        }
+        /* Styling untuk Canvas agar terlihat lebih baik di div */
+        .canvas-container {
+            width: 100%;
+            max-width: 350px;
+            margin: 0 auto;
+        }
+        
+        /* --- CSS KOP SURAT --- */
+        .kop-container {
+            border-bottom: 3px solid #000000;
+            padding-bottom: 12px;
+            margin-bottom: 24px;
+        }
+        .kop-text-center {
+            text-align: center;
+            line-height: 1.2;
+        }
+        .kop-text-center h2 {
+            font-size: 1.5rem; /* 24px */
+            font-weight: 700;
+            margin: 0;
+            font-family: Georgia, serif; 
+        }
+        .kop-text-center h3 {
+            font-size: 1.875rem; /* 30px */
+            font-weight: 900;
+            margin: 0;
+            font-family: Georgia, serif;
+        }
+        .kop-text-center p {
+            font-size: 0.875rem; /* 14px */
+            margin: 0;
+            color: #4B5563; /* Gray-600 */
+        }
+        .kop-text-center a {
+            color: #1D4ED8; /* Blue-700 */
+            text-decoration: none;
+        }
+        
+        /* Loading Spinner */
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-left-color: #3B82F6; /* Blue-500 */
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            vertical-align: middle;
+            margin-right: 8px;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8">
+
+    <div class="max-w-4xl mx-auto bg-white shadow-xl rounded-2xl overflow-hidden p-6 sm:p-10">
+
+        <!-- HEADER KOP SURAT -->
+        <header class="text-center kop-container">
+            <div class="flex items-start justify-between">
+                <!-- Logo Kiri: Kota Palu -->
+                <div class="w-20 h-auto flex-shrink-0 pt-2">
+                    <!-- Placeholder Logo Kiri -->
+                    <img src="/img/kota-palu.png" alt="Logo Kota Palu" class="w-full h-auto object-contain">
+                </div>
+
+                <!-- Teks Pusat Kop -->
+                <div class="flex-grow mx-4 kop-text-center">
+                    <h2 class="text-gray-900">PEMERINTAH KOTA PALU</h2>
+                    <h3 class="text-gray-900 mb-1">SD INPRES 1 UJUNA</h3>
+                    <p>Jl. Sungai Moutong Nomor 1 Palu, Sulawesi Tengah, 94222</p>
+                    <p>Telepon (0451)-429181 NPSN : 40203662</p>
+                    <p>Laman: <a href="mailto:sdinpres1ujuna@gmail.com" class="text-blue-700 hover:text-blue-900">sdinpres1ujuna@gmail.com</a></p>
+                </div>
+                
+                <!-- Logo Kanan: Sekolah -->
+                <div class="w-20 h-auto flex-shrink-0 pt-2">
+                    <!-- Placeholder Logo Kanan -->
+                    <img src="/img/logo-sd-inpres.png" alt="Logo SD Inpres 1 Ujuna" class="w-full h-auto object-contain">
+                </div>
+            </div>
+        </header>
+        <!-- AKHIR HEADER KOP SURAT -->
+
+        <!-- Header Informasi Harian & Tombol -->
+        <div class="text-center mb-8 pb-4">
+            <h1 class="text-3xl sm:text-4xl font-extrabold text-indigo-700">DAFTAR HADIR HARIAN</h1>
+            <p class="text-gray-600 mt-2">Tanggal Hari Ini: <span id="currentDate" class="font-semibold text-indigo-500"></span></p>
+            <div class="mt-4 flex justify-center space-x-4">
+                <button id="showReportBtn" class="bg-teal-500 hover:bg-teal-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-150">
+                    Lihat Laporan Rekapitulasi
+                </button>
+                <button id="hideReportBtn" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-150 hidden">
+                    Kembali ke Absensi Harian
+                </button>
+            </div>
+        </div>
+
+        <!-- Bagian Absensi Harian -->
+        <section id="attendanceSection" class="space-y-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <!-- Kolom Input Absensi -->
+                <div class="bg-indigo-50 p-6 rounded-xl shadow-lg">
+                    <h2 class="text-xl font-bold text-indigo-800 mb-4">Form Kehadiran (Check-In / Check-Out)</h2>
+                    
+                    <div class="mb-4">
+                        <label for="employeeName" class="block text-sm font-medium text-gray-700 mb-2">Pilih Nama Anda:</label>
+                        <select id="employeeName" class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring focus:ring-indigo-500 focus:ring-opacity-50">
+                            <option value="">-- Pilih Staf/Guru --</option>
+                            <!-- Data Karyawan Statis -->
+                            <option value="ID001">Sitti Nur Alam, SE.,M.Pd (Kepala Sekolah)</option>
+                            <option value="ID002">Nursia Lasini, S.Pd (Guru PJOK)</option>
+                            <option value="ID003">Suriyana, S.Pd (Guru Kelas)</option>
+                            <option value="ID004">Hartini, S.Pd(Guru Kelas)</option>
+                            <option value="ID004">Zakiah, S.Pd (Guru Kelas)</option>
+                            <option value="ID004">Haerani, S.Pd (Guru Kelas)</option>
+                            <option value="ID004">Masna, A.Ma (Guru Kelas)</option>
+                            <option value="ID004">Sungadiono, S.Pd.I,GR (Guru PAI)</option>
+                            <option value="ID004">Fahimah Hidayah, S.Pd.I,GR (Guru PAI)</option>
+                            <option value="ID004">Alpriani Limbong Tasi' (Guru PAK)</option>
+                            <option value="ID004">Mujahidah, S.Pd (Guru Kelas)</option>
+                            <option value="ID004">Nurfiaty Fajr, S.Pd (Guru Kelas)</option>
+                            <option value="ID004">Siyane Yaliling, S.Pd (Guru PJOK)</option>
+                            <option value="ID004">Alprilina Rizqi Auliya (Guru Kelas)</option>
+                            <option value="ID004">Tsabitul Yazid, S.Pd (Tenaga Admin)</option>
+                            <option value="ID004">Eva Sriyanti, S.Pd (Tenaga Admin)</option>
+                            <option value="ID004">Tris Nawati Retea (Pustakawan)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Tanda Tangan Digital (TTD):</label>
+                        <div class="canvas-container bg-white rounded-lg shadow-inner overflow-hidden">
+                            <!-- Kanvas TTD -->
+                            <canvas id="signatureCanvas" width="350" height="150" aria-label="Area untuk tanda tangan digital"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col space-y-3">
+                        <div class="flex justify-between items-center">
+                            <button id="clearSignatureBtn" class="bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-3 rounded-lg shadow transition duration-150 text-sm">
+                                Hapus TTD
+                            </button>
+                            <!-- Tombol ini selalu aktif karena tidak ada koneksi eksternal -->
+                            <button id="checkInBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl shadow-lg transition duration-150 transform hover:scale-105">
+                                Check-In / Check-Out
+                            </button>
+                        </div>
+                        
+                        <!-- Status Koneksi Lokal -->
+                        <div id="connectionStatus" class="text-sm text-center font-medium p-2 rounded-lg bg-yellow-100 text-yellow-800">
+                            Status: AMAN.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kolom Daftar Hadir Hari Ini -->
+                <div class="bg-gray-100 p-6 rounded-xl shadow-lg table-responsive">
+                    <h2 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2">Daftar Kehadiran Hari Ini (LOKAL)</h2>
+                    <table id="attendanceTable" class="min-w-full divide-y divide-gray-300">
+                        <thead class="bg-gray-200">
+                            <tr>
+                                <th class="px-3 py-2 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">No.</th>
+                                <th class="px-3 py-2 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Nama</th>
+                                <th class="px-3 py-2 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Datang</th>
+                                <th class="px-3 py-2 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Pulang</th>
+                                <th class="px-3 py-2 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">TTD</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+                            <!-- Data absensi lokal akan dimuat di sini oleh JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Bagian Laporan Rekapitulasi (Tersembunyi Awalnya) -->
+        <section id="reportSection" class="hidden p-6 rounded-xl shadow-lg bg-yellow-50/50">
+            <div class="flex justify-between items-center mb-6 border-b pb-2">
+                <h2 class="text-2xl font-bold text-gray-800">Laporan Rekapitulasi Kehadiran (LOKAL)</h2>
+                <button id="exportDataBtn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-150 text-sm transform hover:scale-105">
+                    Ekspor Data ke CSV (Excel)
+                </button>
+            </div>
+            
+            <div id="reportContainer" class="table-responsive">
+                <!-- Laporan akan dimuat di sini oleh JS -->
+                <div class="text-center py-8 text-xl text-gray-600 font-semibold">Tekan "Lihat Laporan Rekapitulasi" untuk memuat data.</div>
+            </div>
+        </section>
+
+    </div>
+
+    <script>
+        // <![CDATA[
+        
+        // Kunci untuk menyimpan data di localStorage
+        const LOCAL_STORAGE_KEY = "sd-inpres-1-ujuna-local-attendance";
+
+        let canvas, ctx, isDrawing = false, lastX = 0, lastY = 0;
+        
+        // --- FUNGSI UTILITY ---
+        function customAlert(message) {
+            // Menggunakan fungsi alert browser bawaan sebagai pengganti modal kustom
+            alert(message); 
+            console.log("ALERT: " + message);
+        }
+
+        // Fungsi untuk mendapatkan tanggal hari ini dalam format YYYY-MM-DD (sebagai ID)
+        function getTodayDateId() {
+            const today = new Date();
+            // PadStart memastikan 2025-01-05 bukan 2025-1-5
+            const year = today.getFullYear();
+            const month = String(today.getMonth() + 1).padStart(2, '0');
+            const day = String(today.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // Fungsi untuk mendapatkan tanggal hari ini dalam format IDN yang panjang
+        function formatCurrentDate() {
+            const date = new Date();
+            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+            return date.toLocaleDateString('id-ID', options);
+        }
+
+        // Cek apakah canvas kosong
+        function isCanvasEmpty(ctx, canvas) {
+            // Kita cek data pixel selain latar belakang putih
+            const pixelData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            for (let i = 0; i < pixelData.length; i += 4) {
+                // Mengecek apakah ada pixel non-putih (putih = R:255, G:255, B:255, A:255)
+                if (pixelData[i] < 255 || pixelData[i + 1] < 255 || pixelData[i + 2] < 255) {
+                    return false; 
+                }
+            }
+            return true; 
+        }
+
+        // Fungsi untuk format timestamp/Date ke waktu lokal (H:MM)
+        function formatTime(timestamp) {
+            if (!timestamp) return null;
+            const date = new Date(timestamp);
+            if (isNaN(date.getTime())) return null;
+
+            return date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        }
+
+
+        // --- MANAJEMEN LOCAL STORAGE ---
+
+        // Mengambil semua data absensi dari Local Storage
+        function getAllAttendanceRecords() {
+            const jsonString = localStorage.getItem(LOCAL_STORAGE_KEY);
+            try {
+                return jsonString ? JSON.parse(jsonString) : [];
+            } catch (e) {
+                console.error("Gagal memuat data dari Local Storage:", e);
+                return [];
+            }
+        }
+
+        // Menyimpan semua data absensi ke Local Storage
+        function saveAllAttendanceRecords(records) {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(records));
+            } catch (e) {
+                console.error("Gagal menyimpan data ke Local Storage:", e);
+                customAlert("Penyimpanan gagal! Memori lokal browser mungkin penuh.");
+            }
+        }
+        
+        // Memuat data absensi hari ini (LOKAL)
+        function loadTodayAttendance() {
+            const todayDateId = getTodayDateId();
+            const allRecords = getAllAttendanceRecords();
+            
+            // Filter hanya data hari ini
+            const todayAttendance = allRecords.filter(record => record.dateId === todayDateId);
+
+            // Urutkan berdasarkan waktu Check-In
+            todayAttendance.sort((a, b) => a.timestampIn - b.timestampIn);
+
+            renderAttendanceTable(todayAttendance);
+        }
+
+        // --- INICIALISASI CANVAS TTD ---
+
+        function setupSignaturePad() {
+            canvas = document.getElementById('signatureCanvas');
+            ctx = canvas.getContext('2d');
+
+            function resizeCanvas() {
+                canvas.width = 350; 
+                canvas.height = 150; 
+                
+                ctx.strokeStyle = '#000000';
+                ctx.lineWidth = 5; 
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+            
+            resizeCanvas();
+            
+            function draw(e) {
+                if (!isDrawing) return;
+                
+                const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+                const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+
+                if (clientX === undefined) return;
+
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+                
+                const currentX = (clientX - rect.left) * scaleX;
+                const currentY = (clientY - rect.top) * scaleY;
+
+                ctx.beginPath();
+                ctx.moveTo(lastX, lastY);
+                ctx.lineTo(currentX, currentY);
+                ctx.stroke();
+
+                lastX = currentX;
+                lastY = currentY;
+            }
+
+            function startDrawing(e) {
+                isDrawing = true;
+                
+                const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+                const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+                
+                if (clientX === undefined) return;
+
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = canvas.width / rect.width;
+                const scaleY = canvas.height / rect.height;
+
+                lastX = (clientX - rect.left) * scaleX;
+                lastY = (clientY - rect.top) * scaleY;
+                
+                draw(e); 
+            }
+
+            function stopDrawing() {
+                if (isDrawing) {
+                    isDrawing = false;
+                    ctx.closePath(); 
+                }
+            }
+            
+            // Event Listener untuk Mouse
+            canvas.addEventListener('mousedown', startDrawing);
+            canvas.addEventListener('mousemove', draw);
+            document.addEventListener('mouseup', stopDrawing); 
+
+            // Event Listener untuk Sentuhan (Touch)
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault(); 
+                startDrawing(e);
+            }, { passive: false });
+            
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault(); 
+                draw(e);
+            }, { passive: false });
+            
+            canvas.addEventListener('touchend', stopDrawing);
+
+            // Tombol Hapus Tanda Tangan
+            document.getElementById('clearSignatureBtn').addEventListener('click', () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            });
+        }
+
+
+        // --- MANAJEMEN DATA (LOCAL) ---
+
+        // Render tabel daftar hadir
+        function renderAttendanceTable(list) {
+            const tbody = document.querySelector('#attendanceTable tbody');
+            tbody.innerHTML = ''; 
+
+            if (list.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-gray-500">Belum ada kehadiran hari ini.</td></tr>`;
+                return;
+            }
+
+            list.forEach((item, index) => {
+                const tr = document.createElement('tr');
+                tr.className = index % 2 === 0 ? 'bg-white' : 'bg-gray-50';
+                
+                const timeIn = formatTime(item.timestampIn) || '-';
+                const timeOut = formatTime(item.timestampOut) || '-';
+
+                tr.innerHTML = `
+                    <td class="px-3 py-2 whitespace-nowrap text-sm text-gray-800">${index + 1}.</td>
+                    <td class="px-3 py-2 text-sm font-medium text-gray-900 name-cell">${item.employeeName.split('(')[0].trim()}</td>
+                    <td class="px-3 py-2 whitespace-nowrap text-sm text-green-600 font-semibold">${timeIn}</td>
+                    <td class="px-3 py-2 whitespace-nowrap text-sm text-red-600 font-semibold">${timeOut}</td>
+                    <td class="px-3 py-2 signature-cell">
+                        ${item.signatureData ? `<img src="${item.signatureData}" alt="TTD" class="h-8 w-auto">` : '-'}
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+
+        // Proses Check-In / Check-Out (menggunakan Local Storage)
+        function handleCheckIn() {
+            const employeeSelect = document.getElementById('employeeName');
+            const employeeName = employeeSelect.options[employeeSelect.selectedIndex].text;
+            const employeeId = employeeSelect.value;
+            const todayDateId = getTodayDateId();
+            const currentTime = Date.now(); // Menggunakan timestamp milidetik
+
+            if (!employeeId) {
+                customAlert("Mohon pilih nama staf/guru terlebih dahulu.");
+                return;
+            }
+
+            if (isCanvasEmpty(ctx, canvas)) {
+                customAlert("Mohon berikan Tanda Tangan Digital (TTD) terlebih dahulu.");
+                return;
+            }
+            
+            const signatureData = canvas.toDataURL("image/png");
+
+            // Key unik per hari per karyawan
+            const attendanceKey = `${todayDateId}_${employeeId}`;
+            
+            const allRecords = getAllAttendanceRecords();
+            // Cek apakah data karyawan hari ini sudah ada
+            let existingRecordIndex = allRecords.findIndex(record => record.id === attendanceKey);
+            
+            if (existingRecordIndex !== -1) {
+                // Catatan sudah ada
+                const existingRecord = allRecords[existingRecordIndex];
+
+                if (existingRecord.timestampOut) {
+                    // Kasus 3: Sudah Check-In dan Check-Out -> Tolak
+                    customAlert(`${employeeName} sudah Check-In dan Check-Out hari ini.`);
+                } else {
+                    // Kasus 2: Sudah Check-In, Belum Check-Out -> Lakukan Check-Out
+                    allRecords[existingRecordIndex] = {
+                        ...existingRecord,
+                        timestampOut: currentTime,
+                        signatureData: signatureData // Tanda tangan baru untuk Check-Out
+                    };
+                    saveAllAttendanceRecords(allRecords);
+                    customAlert(`Check-Out berhasil untuk ${employeeName} pada ${formatTime(currentTime)}!`);
+                }
+            } else {
+                // Kasus 1: Belum ada data -> Lakukan Check-In
+                const newRecord = {
+                    id: attendanceKey,
+                    employeeId: employeeId,
+                    employeeName: employeeName,
+                    dateId: todayDateId,
+                    timestampIn: currentTime,
+                    timestampOut: null,
+                    signatureData: signatureData
+                };
+                allRecords.push(newRecord);
+                saveAllAttendanceRecords(allRecords);
+                customAlert(`Check-In berhasil untuk ${employeeName} pada ${formatTime(currentTime)}! Selamat bekerja.`);
+            }
+
+            // Setelah berhasil, hapus TTD dan muat ulang tabel
+            document.getElementById('clearSignatureBtn').click();
+            loadTodayAttendance(); 
+        }
+        
+        
+        // --- MANAJEMEN LAPORAN REKAPITULASI (LOCAL) ---
+
+        // Fungsi untuk memuat semua data absensi (tanpa real-time)
+        function loadReportData() {
+            const reportContainer = document.getElementById('reportContainer');
+            reportContainer.innerHTML = `<div class="text-center py-8 text-xl text-gray-600 font-semibold">Memuat data rekapitulasi...</div>`;
+            
+            const allRecords = getAllAttendanceRecords();
+                
+            if (allRecords.length === 0) {
+                reportContainer.innerHTML = `<div class="text-center py-8 text-xl text-gray-600 font-semibold">Tidak ada data absensi yang ditemukan di browser ini.</div>`;
+                return;
+            }
+            
+            // Agregasi data: Buat ringkasan per karyawan
+            const reportMap = new Map();
+            
+            allRecords.forEach(record => {
+                const employeeKey = record.employeeId;
+                
+                if (!reportMap.has(employeeKey)) {
+                    reportMap.set(employeeKey, {
+                        name: record.employeeName,
+                        totalPresence: 0,
+                        dates: []
+                    });
+                }
+                
+                const employeeData = reportMap.get(employeeKey);
+                
+                // Format tanggal dari dateId (YYYY-MM-DD)
+                const dateParts = record.dateId.split('-'); 
+                // Buat objek Date dari YYYY, MM-1, DD
+                const dateObj = new Date(parseInt(dateParts[0]), parseInt(dateParts[1]) - 1, parseInt(dateParts[2])); 
+                const formattedDate = dateObj.toLocaleDateString('id-ID');
+
+                // Format waktu menggunakan fungsi formatTime 
+                const timeIn = formatTime(record.timestampIn) || '-';
+                const timeOut = formatTime(record.timestampOut) || '-';
+                
+                // Hanya hitung jika ada Check-In
+                if (record.timestampIn) {
+                    employeeData.totalPresence += 1;
+                    employeeData.dates.push({
+                        date: formattedDate,
+                        timeIn: timeIn,
+                        timeOut: timeOut
+                    });
+                }
+            });
+            
+            // Mengurutkan data di JS
+            const reportArray = Array.from(reportMap.values());
+            // Sortir berdasarkan nama karyawan (A-Z)
+            reportArray.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+            
+            renderReportTable(reportArray);
+        }
+        
+        // Render tabel laporan rekapitulasi
+        function renderReportTable(reportData) {
+            let html = `
+                <p class="text-red-600 mb-4 font-medium">⚠️ Data ini hanya tersimpan di browser Anda saat ini. Tidak sinkron dengan perangkat lain.</p>
+                <table class="min-w-full divide-y divide-gray-300 border border-gray-300">
+                    <thead class="bg-indigo-200">
+                        <tr>
+                            <th class="px-4 py-2 text-left text-sm font-bold text-indigo-800 uppercase tracking-wider border-r">Nama Staf/Guru</th>
+                            <th class="px-4 py-2 text-left text-sm font-bold text-indigo-800 uppercase tracking-wider border-r">Total Kehadiran (Hari)</th>
+                            <th class="px-4 py-2 text-left text-sm font-bold text-indigo-800 uppercase tracking-wider">Detail Tanggal</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+            `;
+
+            reportData.forEach((employee, index) => {
+                const trClass = index % 2 === 0 ? 'bg-white' : 'bg-indigo-50';
+                
+                // Urutkan detail tanggal kehadiran 
+                const sortedDates = employee.dates.sort((a, b) => {
+                    // Konversi string tanggal (d/m/Y) ke format Date untuk sorting
+                    // Perlu parsing manual karena format IDN tidak standar (Date() hanya menerima YYYY-MM-DD atau MM/DD/YYYY)
+                    const datePartsA = a.date.split('/');
+                    const datePartsB = b.date.split('/');
+                    const dateA = new Date(parseInt(datePartsA[2]), parseInt(datePartsA[1]) - 1, parseInt(datePartsA[0]));
+                    const dateB = new Date(parseInt(datePartsB[2]), parseInt(datePartsB[1]) - 1, parseInt(datePartsB[0]));
+                    
+                    return dateA - dateB;
+                });
+                
+                // Detail kehadiran dalam bentuk list
+                const detailList = sortedDates.map(d => 
+                    `<li class="text-xs text-gray-700">${d.date}: Datang ${d.timeIn}, Pulang ${d.timeOut}</li>`
+                ).join('');
+
+                html += `
+                    <tr class="${trClass}">
+                        <td class="px-4 py-3 text-sm font-medium text-gray-900 border-r">${employee.name.split('(')[0].trim()}</td>
+                        <td class="px-4 py-3 text-sm text-center font-bold text-indigo-600 border-r">${employee.totalPresence}</td>
+                        <td class="px-4 py-3">
+                            <ul class="list-disc ml-4 space-y-1">
+                                ${detailList}
+                            </ul>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            html += `
+                    </tbody>
+                </table>
+            `;
+            document.getElementById('reportContainer').innerHTML = html;
+        }
+
+        // --- FUNGSI BARU: EKSPOR DATA CSV (EXCEL) ---
+        function exportDataAsCsv() {
+            const allRecords = getAllAttendanceRecords();
+            if (allRecords.length === 0) {
+                customAlert("Tidak ada data untuk diekspor.");
+                return;
+            }
+
+            // 1. Agregasi Data untuk Laporan Bulanan
+            const monthlyReport = new Map(); // Key: YYYY-MM (e.g., '2025-11')
+            const employeeNames = new Map(); // Key: employeeId, Value: employeeName
+
+            allRecords.forEach(record => {
+                const dateParts = record.dateId.split('-');
+                const yearMonth = `${dateParts[0]}-${dateParts[1]}`; // YYYY-MM
+                const day = parseInt(dateParts[2], 10); // Hari ke-XX
+
+                employeeNames.set(record.employeeId, record.employeeName.split('(')[0].trim());
+
+                if (!monthlyReport.has(yearMonth)) {
+                    monthlyReport.set(yearMonth, new Map()); // Key: employeeId, Value: {hadir: array 31 hari}
+                }
+
+                const monthData = monthlyReport.get(yearMonth);
+                if (!monthData.has(record.employeeId)) {
+                    // Inisialisasi array 31 hari dengan '-'
+                    const dailyAttendance = Array(31).fill('-'); 
+                    monthData.set(record.employeeId, dailyAttendance);
+                }
+
+                const dailyAttendance = monthData.get(record.employeeId);
+                
+                // Simpan status kehadiran (In/Out) di hari yang sesuai
+                const timeIn = formatTime(record.timestampIn) || 'TBD';
+                const timeOut = formatTime(record.timestampOut) || 'TBD';
+
+                // Isi hari (index array dimulai dari 0, hari dimulai dari 1)
+                dailyAttendance[day - 1] = `${timeIn} / ${timeOut}`; 
+            });
+
+            // 2. Konversi Data Agregasi ke CSV String
+            let csvContent = "";
+            const employeeIds = Array.from(employeeNames.keys()).sort(); // Urutkan ID karyawan
+            
+            // Loop per Bulan (Key Map)
+            Array.from(monthlyReport.keys()).sort().forEach(yearMonth => {
+                const monthData = monthlyReport.get(yearMonth);
+                const [year, month] = yearMonth.split('-');
+                const monthName = new Date(year, month - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }).toUpperCase();
+                
+                // Header untuk Bulan Ini
+                csvContent += `\nREKAPITULASI ABSENSI BULAN ${monthName}\n`;
+                
+                // Baris Hari
+                let dayHeaders = ['Nama Staf/Guru'];
+                for (let d = 1; d <= 31; d++) {
+                    dayHeaders.push(`HARI ${d}`);
+                }
+                csvContent += dayHeaders.join(',') + '\n';
+
+                // Baris Data Karyawan
+                employeeIds.forEach(id => {
+                    const name = employeeNames.get(id);
+                    const dailyAttendance = monthData.get(id) || Array(31).fill('-');
+                    
+                    csvContent += `"${name}",`;
+                    // Gabungkan data harian (hilangkan koma di akhir)
+                    csvContent += dailyAttendance.join(',');
+                    csvContent += '\n';
+                });
+            });
+
+
+            // 3. Download File CSV
+            const finalFilename = `rekap_absensi_${getTodayDateId()}.csv`;
+            // BOM (Byte Order Mark) untuk memastikan Excel membaca karakter Indonesia (UTF-8) dengan benar
+            const bom = "\uFEFF"; 
+            const csvBlob = new Blob([bom + csvContent], { type: 'text/csv;charset=utf-8;' });
+            
+            const url = URL.createObjectURL(csvBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = finalFilename;
+            
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            customAlert(`Data absensi berhasil diekspor ke file ${finalFilename} (Siap untuk Excel)!`);
+        }
+
+
+        // --- SETUP UTAMA ---
+
+        function setupApp() {
+            // Tampilkan tanggal hari ini
+            document.getElementById('currentDate').textContent = formatCurrentDate();
+            
+            // Siapkan canvas tanda tangan
+            setupSignaturePad();
+            
+            // Muat data hari ini (Local Storage)
+            loadTodayAttendance();
+
+            // Event listener untuk tombol Check-In
+            document.getElementById('checkInBtn').addEventListener('click', handleCheckIn);
+            
+            // Event listener untuk tombol Ekspor Data BARU (CSV)
+            document.getElementById('exportDataBtn').addEventListener('click', exportDataAsCsv);
+
+            // Event listener untuk tombol laporan
+            const attendanceSection = document.getElementById('attendanceSection');
+            const reportSection = document.getElementById('reportSection');
+            const showReportBtn = document.getElementById('showReportBtn');
+            const hideReportBtn = document.getElementById('hideReportBtn');
+
+            showReportBtn.addEventListener('click', () => {
+                attendanceSection.classList.add('hidden');
+                reportSection.classList.remove('hidden');
+                showReportBtn.classList.add('hidden');
+                hideReportBtn.classList.remove('hidden');
+                loadReportData(); // Muat data laporan saat tombol ditekan
+            });
+
+            hideReportBtn.addEventListener('click', () => {
+                reportSection.classList.add('hidden');
+                attendanceSection.classList.remove('hidden');
+                hideReportBtn.classList.add('hidden');
+                showReportBtn.classList.remove('hidden');
+            });
+        }
+
+        window.onload = setupApp;
+
+        // ]]>
+    </script>
+</body>
+</html>
